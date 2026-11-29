@@ -750,3 +750,6 @@ msgstr "Rosa"
 
 msgid "Amber"
 msgstr "Ambra"
+
+msgid "To remind you of your doses while the window is closed."
+msgstr "Per ricordarti le dosi anche a finestra chiusa."

@@ -81,6 +81,9 @@ APP_ID = "app.dose.Dose"
 SYNC_PORT = 8766
 IS_WINDOWS = sys.platform == "win32"
 IS_MAC = sys.platform == "darwin"
+# Inside a Flatpak: no systemd, no notify-send. The background part is started at login by
+# the Background portal, and reminders talk to the notification service over D-Bus.
+IS_FLATPAK = sys.platform.startswith("linux") and os.path.exists("/.flatpak-info")
 MAC_SUPPORT = os.path.expanduser("~/Library/Application Support")
 
 # ----------------------------------------------------------------- languages
@@ -99,6 +102,8 @@ def config_dir():
         return os.path.join(GLib.get_user_data_dir(), "Dose", "settings")
     if IS_MAC:      # ~/Library/Application Support/Dose/settings
         return os.path.join(MAC_SUPPORT, "Dose", "settings")
+    if IS_FLATPAK:  # the same folder as the .deb, not ~/.var/app
+        return os.path.expanduser("~/.config/dose")
     return os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "dose")
 
 
@@ -110,6 +115,8 @@ def data_dir():
         path = os.path.join(GLib.get_user_data_dir(), "Dose")
     elif IS_MAC:    # ~/Library/Application Support/Dose (where Sottovoce looks for it)
         path = os.path.join(MAC_SUPPORT, "Dose")
+    elif IS_FLATPAK:    # the same folder as the .deb (Sottovoce reads it there)
+        path = os.path.expanduser("~/.local/share/dose")
     else:
         path = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"), "dose")
     os.makedirs(path, exist_ok=True)
@@ -218,7 +225,7 @@ def here():
 def share_paths(name):
     """data files (po/it.po, medicines-it.tsv) in the source tree or installed."""
     dirs = [os.environ.get("DOSE_SHARE_DIR"), getattr(sys, "_MEIPASS", None),
-            os.path.join(here(), ".."), "/usr/share/dose"]
+            os.path.join(here(), ".."), "/usr/share/dose", "/app/share/dose"]
     return [os.path.join(d, name) for d in dirs if d]
 
 
@@ -1246,7 +1253,7 @@ def notify(title, body, actions, day=None, t=None):
         return mac_notify(title, body, actions)
     exe = shutil.which("notify-send")
     if not exe:
-        return None
+        return dbus_notify(title, body, actions)
     args = [exe, "-a", "Dose", "-i", APP_ID, "-u", "normal"]
     for key, label in actions:
         args += ["-A", "%s=%s" % (key, label)]
@@ -1260,8 +1267,100 @@ def notify(title, body, actions, day=None, t=None):
         return None
 
 
+def dbus_notify(title, body, actions, wait=6 * 3600):
+    """A notification with buttons straight over D-Bus (the Flatpak has no notify-send).
+    Returns the chosen action's key, or None. Blocks until answered or closed."""
+    ctx = GLib.MainContext.new()
+    ctx.push_thread_default()       # the signals below arrive here, not in another loop
+    try:
+        bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+        flat = []
+        for key, label in actions:
+            flat += [key, label]
+        reply = bus.call_sync(
+            "org.freedesktop.Notifications", "/org/freedesktop/Notifications", "org.freedesktop.Notifications",
+            "Notify", GLib.Variant("(susssasa{sv}i)", (
+                "Dose", 0, APP_ID, title, body, flat,
+                {"desktop-entry": GLib.Variant("s", APP_ID), "urgency": GLib.Variant("y", 1)}, 0)),
+            GLib.VariantType("(u)"), Gio.DBusCallFlags.NONE, 10000, None)
+        note = reply.unpack()[0]
+        loop = GLib.MainLoop.new(ctx, False)
+        chosen = []
+
+        def on_signal(_conn, _sender, _path, _iface, signal, params):
+            args = params.unpack()
+            if args[0] != note:
+                return
+            if signal == "ActionInvoked":
+                chosen.append(args[1])
+            loop.quit()
+
+        subs = [bus.signal_subscribe("org.freedesktop.Notifications", "org.freedesktop.Notifications", name,
+                                     "/org/freedesktop/Notifications", None, Gio.DBusSignalFlags.NONE, on_signal)
+                for name in ("ActionInvoked", "NotificationClosed")]
+        timer = GLib.timeout_source_new_seconds(wait)
+        timer.set_callback(lambda *_: loop.quit() or False)
+        timer.attach(ctx)
+        loop.run()
+        timer.destroy()
+        for sub in subs:
+            bus.signal_unsubscribe(sub)
+        keys = dict(actions)
+        return chosen[0] if chosen and chosen[0] in keys else None
+    except GLib.Error:
+        return None
+    finally:
+        ctx.pop_thread_default()
+
+
+def flatpak_lock_path():
+    os.makedirs(config_dir(), exist_ok=True)
+    return os.path.join(config_dir(), "background.lock")
+
+
+def flatpak_background_running():
+    import fcntl
+    try:
+        with open(flatpak_lock_path(), "a") as f:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fcntl.flock(f, fcntl.LOCK_UN)
+            return False
+    except OSError:
+        return True
+
+
+def flatpak_start_background():
+    """Autostart at login through the Background portal (the desktop may ask once), and
+    start it now in a sandbox of its own, so it keeps going when the window closes."""
+    try:
+        bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+        options = {"reason": GLib.Variant("s", tr("To remind you of your doses while the window is closed.")),
+                   "autostart": GLib.Variant("b", True),
+                   "commandline": GLib.Variant("as", ["dose", "--background"]),
+                   "dbus-activatable": GLib.Variant("b", False)}
+        bus.call_sync("org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop",
+                      "org.freedesktop.portal.Background", "RequestBackground",
+                      GLib.Variant("(sa{sv})", ("", options)), None, Gio.DBusCallFlags.NONE, 10000, None)
+    except GLib.Error as err:
+        print("Dose: the Background portal said no (%s)" % err.message, file=sys.stderr)
+    if not flatpak_background_running():
+        try:
+            subprocess.Popen(["flatpak-spawn", "dose", "--background"], start_new_session=True,
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except OSError as err:
+            print("Dose: can't start the background part (%s)" % err, file=sys.stderr)
+
+
 def run_background():
     """Reminders, and the phone sync while it's switched on. Runs until stopped."""
+    if IS_FLATPAK:      # one copy: the portal's autostart and the app may both start one
+        import fcntl
+        global _background_lock
+        _background_lock = open(flatpak_lock_path(), "a")
+        try:
+            fcntl.flock(_background_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            return
     server, server_thread = None, None
     try:
         with open(notified_path(), encoding="utf-8") as f:
@@ -2807,6 +2906,8 @@ def background_running():
         return win_background_running()
     if IS_MAC:
         return mac_background_running()
+    if IS_FLATPAK:
+        return flatpak_background_running()
     if not shutil.which("systemctl"):
         return False
     out = subprocess.run(["systemctl", "--user", "is-active", "dose-background.service"],
@@ -2817,6 +2918,9 @@ def background_running():
 def start_background():
     """Turn on the user service from the .deb (reminders and sync) once, the first time Dose opens."""
     cfg = load_config()
+    if IS_FLATPAK:     # the Background portal: at every login; and now if it isn't running
+        flatpak_start_background()
+        return
     if IS_MAC:         # a launchd agent: at every login, kept running
         if not cfg.get("service_set"):
             if mac_background_on()[0]:

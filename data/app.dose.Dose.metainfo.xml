@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>app.dose.Dose</id>
+  <name>Dose</name>
+  <summary>Remember your medicines</summary>
+  <summary xml:lang="it">Ricorda i tuoi farmaci</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <developer id="io.github.akii-g">
+    <name>Akii-G</name>
+  </developer>
+  <description>
+    <p>Add your medicines with their times and amounts. Dose reminds you when it's time, with Taken and Later right in the notification, and keeps a calendar of what you took.</p>
+    <p>Everything stays in a plain file on your computer. The iPhone and Android apps sync with it over your home Wi-Fi, encrypted.</p>
+    <p>Sottovoce, the sister mood diary, shows your medicines next to your mood.</p>
+  </description>
+  <description xml:lang="it">
+    <p>Aggiungi i tuoi farmaci con orari e quantità. Dose ti avvisa quando è ora, con Presa e Più tardi direttamente nella notifica, e tiene un calendario di ciò che hai preso.</p>
+    <p>Tutto resta in un file semplice sul tuo computer. Le app per iPhone e Android si sincronizzano sul Wi-Fi di casa, cifrate.</p>
+    <p>Sottovoce, il diario dell'umore gemello, mostra i farmaci accanto all'umore.</p>
+  </description>
+  <launchable type="desktop-id">app.dose.Dose.desktop</launchable>
+  <url type="homepage">https://github.com/Akii-G/dose-tracker</url>
+  <url type="bugtracker">https://github.com/Akii-G/dose-tracker/issues</url>
+  <screenshots>
+    <screenshot type="default">
+      <image>https://raw.githubusercontent.com/Akii-G/dose-tracker/main/docs/screenshots/today.png</image>
+      <caption>Today's medicines</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/Akii-G/dose-tracker/main/docs/screenshots/history.png</image>
+      <caption>The calendar of what you took</caption>
+    </screenshot>
+  </screenshots>
+  <content_rating type="oars-1.1"/>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+  </supports>
+  <releases>
+    <release version="1.3.1" date="2026-11-26"/>
+  </releases>
+</component>

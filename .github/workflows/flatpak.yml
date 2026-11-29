@@ -1,0 +1,69 @@
+name: Flatpak
+
+on:
+  push:
+    branches: [main]
+    paths: ["src/**", "data/**", "po/**", "packaging/flatpak/**", ".github/workflows/flatpak.yml"]
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: write   # attach the .flatpak to a release
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-51
+      options: --privileged
+    outputs:
+      bundle: ${{ steps.version.outputs.bundle }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Version
+        id: version
+        run: |
+          VERSION=$(sed -n 's/^VERSION = "\(.*\)"/\1/p' src/dose)
+          echo "bundle=Dose-Linux-$VERSION.flatpak" >> "$GITHUB_OUTPUT"
+
+      - uses: flatpak/flatpak-github-actions/flatpak-builder@v6
+        with:
+          bundle: ${{ steps.version.outputs.bundle }}
+          manifest-path: packaging/flatpak/app.dose.Dose.yml
+          cache-key: flatpak-builder-${{ github.sha }}
+
+      - name: Install it and try it
+        env:
+          BUNDLE: ${{ steps.version.outputs.bundle }}
+        run: |
+          set -x
+          flatpak install -y --noninteractive --bundle "$BUNDLE"
+          flatpak info app.dose.Dose
+          flatpak run --command=dose app.dose.Dose --version
+          flatpak run --command=python3 app.dose.Dose -c "import cryptography, gi; gi.require_version('Gtk', '4.0'); gi.require_version('Adw', '1'); from gi.repository import Gtk, Adw; print('ok', cryptography.__version__)"
+          # the background part with the phone sync on: it listens (one copy only)
+          mkdir -p ~/.config/dose ~/.local/share/dose
+          echo '{"sync": true}' > ~/.config/dose/config.json
+          flatpak run --command=dose app.dose.Dose --background > bg.log 2>&1 &
+          BG=$!
+          code=000
+          for i in $(seq 1 30); do code=$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:8766/ || true); [ "$code" != 000 ] && break; sleep 1; done
+          echo "sync answered $code"; [ "$code" != 000 ]
+          timeout 20 flatpak run --command=dose app.dose.Dose --background
+          echo "a second copy ended at once"
+          kill $BG || true; cat bg.log
+  attach:
+    if: github.event_name == 'release'
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: "*x86_64*"
+          merge-multiple: true
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ github.event.release.tag_name }}" *.flatpak --clobber -R "${{ github.repository }}"

@@ -1,0 +1,47 @@
+# Dose as a Flatpak, attached to the GitHub releases (not on Flathub).
+# Build: flatpak-builder --user --install --force-clean build packaging/flatpak/app.dose.Dose.yml
+id: app.dose.Dose
+runtime: org.gnome.Platform
+runtime-version: '51'
+sdk: org.gnome.Sdk
+command: dose
+finish-args:
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  # the phone sync listens on the home Wi-Fi
+  - --share=network
+  # the same folders as the .deb (Sottovoce reads Dose's medicines there)
+  - --filesystem=xdg-data/dose:create
+  - --filesystem=xdg-config/dose:create
+  # reminders with Taken and Later buttons
+  - --talk-name=org.freedesktop.Notifications
+modules:
+  - name: python-packages
+    buildsystem: simple
+    build-options:
+      build-args:
+        - --share=network
+    build-commands:
+      - pip3 install --prefix=/app --no-cache-dir cryptography
+
+  - name: dose
+    buildsystem: simple
+    sources:
+      - type: dir
+        path: ../..
+        skip:
+          - android
+          - ios
+          - build
+          - .flatpak-builder
+    build-commands:
+      - install -Dm755 src/dose /app/bin/dose
+      - install -Dm644 data/app.dose.Dose.desktop /app/share/applications/app.dose.Dose.desktop
+      - install -Dm644 data/app.dose.Dose.svg /app/share/icons/hicolor/scalable/apps/app.dose.Dose.svg
+      - for f in data/icons/hicolor/scalable/actions/*.svg; do install -Dm644 "$f" "/app/share/icons/hicolor/scalable/actions/$(basename "$f")"; done
+      - install -Dm644 data/app.dose.Dose.metainfo.xml /app/share/metainfo/app.dose.Dose.metainfo.xml
+      - install -Dm644 data/medicines-it.tsv /app/share/dose/data/medicines-it.tsv
+      - for po in po/*.po; do install -Dm644 "$po" "/app/share/dose/po/$(basename "$po")"; done
+      - install -Dm644 LICENSE /app/share/licenses/app.dose.Dose/LICENSE
