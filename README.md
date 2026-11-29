@@ -51,10 +51,24 @@ doctor prescribed.
 **Linux (Pop!_OS, Ubuntu, Debian)**: download `dose_<version>_all.deb` from the
 [releases](https://github.com/Akii-G/dose-tracker/releases), then:
 
-    sudo apt install ./dose_1.2.0_all.deb
+    sudo apt install ./dose_1.4.0_all.deb
 
 The reminders and the phone sync run in the background (the `dose-background` user service),
 also when the window is closed.
+
+**Linux with Flatpak**: download `Dose-Linux-<version>.flatpak`, then:
+
+    flatpak install --user ./Dose-Linux-1.4.0.flatpak
+
+It uses the same folders as the .deb, so your medicines stay (remove the .deb first, so the two
+don't both remind you). The reminders and the phone sync run in the background: the first time,
+your desktop may ask you to allow that.
+
+**Mac** (macOS 15 or newer): download `Dose-Mac-<version>-AppleSilicon.dmg` for a Mac with an
+Apple chip (M1 and newer) or `Dose-Mac-<version>-Intel.dmg` for an Intel Mac, open it and drag
+Dose to Applications. The app isn't signed by Apple, so the first time macOS stops it: open
+**System Settings → Privacy & Security** and click **Open Anyway**. Reminders show as a small
+window with Taken and Later.
 
 **Windows 10 and 11**: download `Dose-Setup-<version>.exe` and run it. The reminders and the
 phone sync run in the background from when you log in; the installer opens port 8766 for phones
@@ -69,8 +83,10 @@ from your browser or file manager when Android asks).
 ## Sync
 
 On the PC: ☰ → **Phone sync**, switch it on, and copy the address and the token. On the
-phone: **Settings → Sync with your PC**, paste them, and tap **Test the connection**. After
-that it syncs by itself whenever something changes. Everything is encrypted with the token
+phone: **Settings → Sync with your PC → Add your PC**, paste them, and tap **Test connection**.
+After that it syncs by itself whenever something changes. With more than one computer (say
+your PC and your Mac), add each one: the phone syncs with all of them and passes what you mark
+on one to the others. Everything is encrypted with the token
 (AES-256-GCM); the token itself never crosses the network. The format is in
 [docs/FORMAT.md](docs/FORMAT.md).
 
