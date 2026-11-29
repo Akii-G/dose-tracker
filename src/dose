@@ -218,6 +218,71 @@ def app_icon_texture():
     return None
 
 
+def center_window_dots(widget):
+    """The close, minimize and maximize buttons keep their own height in the middle of the title
+    bar. Some GTK versions (Windows) stretch them to the bar's full height, and the round Tahoe
+    dots become tall pills."""
+    if isinstance(widget, Gtk.WindowControls):
+        child = widget.get_first_child()
+        while child is not None:
+            child.set_valign(Gtk.Align.CENTER)
+            child = child.get_next_sibling()
+        widget.set_valign(Gtk.Align.CENTER)
+        return
+    child = widget.get_first_child()
+    while child is not None:
+        center_window_dots(child)
+        child = child.get_next_sibling()
+
+
+def dump_widgets(widget, depth=0, only=None):
+    """For bug hunting (DOSE_DUMP_TITLEBAR): each widget's CSS name, classes and size;
+    with `only`, just the subtrees whose CSS name is that."""
+    if only and widget.get_css_name() != only:
+        child = widget.get_first_child()
+        while child is not None:
+            dump_widgets(child, depth, only)
+            child = child.get_next_sibling()
+        return True
+    _m, nat_h, _b, _b2 = widget.measure(Gtk.Orientation.VERTICAL, -1)
+    print("%s%s %s %dx%d nat_h=%d valign=%s" % ("  " * depth, widget.get_css_name(), widget.get_css_classes(),
+                                                 widget.get_width(), widget.get_height(), nat_h,
+                                                 widget.get_valign().value_nick), file=sys.stderr, flush=True)
+    child = widget.get_first_child()
+    while child is not None:
+        dump_widgets(child, depth + 1)
+        child = child.get_next_sibling()
+    return True
+
+
+def watch_window_dots():
+    """Runs center_window_dots on every window when it appears, and again when the layout of the
+    title-bar buttons changes."""
+    seen = set()
+
+    def fix(win):
+        # the title bar may be the window's titlebar or (Adwaita) inside its content: walk it all
+        center_window_dots(win)
+        if os.environ.get("DOSE_DUMP_TITLEBAR"):
+            GLib.timeout_add(2500, lambda: dump_widgets(win, only="windowcontrols") and False)
+        return False
+
+    def hook(model, _pos=0, _removed=0, _added=0):
+        for i in range(model.get_n_items()):
+            win = model.get_item(i)
+            if id(win) not in seen:
+                seen.add(id(win))
+                win.connect("map", lambda w: GLib.idle_add(fix, w))
+            GLib.idle_add(fix, win)
+    windows = Gtk.Window.get_toplevels()
+    windows.connect("items-changed", hook)
+    hook(windows)
+    settings = Gtk.Settings.get_default()
+    if settings is not None:
+        settings.connect("notify::gtk-decoration-layout",
+                         lambda *_: [GLib.idle_add(fix, windows.get_item(i)) for i in range(windows.get_n_items())])
+
+
 def here():
     return os.path.dirname(os.path.realpath(os.path.abspath(__file__)))
 
@@ -3128,6 +3193,7 @@ def _make_app_class():
                     if os.path.isdir(d):
                         theme.add_search_path(d)
                 apply_style()
+                watch_window_dots()      # round Tahoe dots, not tall pills, on newer GTK
                 Adw.StyleManager.get_default().connect("notify::dark", lambda *_: apply_style())
                 threading.Thread(target=start_background, daemon=True).start()
                 win = MainWindow(self)
