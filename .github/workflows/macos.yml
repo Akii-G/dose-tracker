@@ -85,17 +85,25 @@ jobs:
             if kill -0 $pid 2>/dev/null; then echo "$look: running"; kill $pid; else echo "$look: closed by itself"; cat "$RUNNER_TEMP/out-$look.txt"; failed=1; fi
             sleep 2
           done
-          # the background run must not be a second (frozen-looking) app in the Dock
+          # the background run must not count as the app for macOS: not in the Dock, and
+          # opening the app while it runs must open the window ("already open" otherwise)
           "$APP" --background > "$RUNNER_TEMP/bg.txt" 2>&1 &
           bg=$!
           sleep 8
           lsappinfo list > "$RUNNER_TEMP/apps.txt" || true
-          kill $bg 2>/dev/null || true
-          if awk -v pid="pid = $bg " 'index($0, pid) {found=1} found && /type=/ {print; exit}' "$RUNNER_TEMP/apps.txt" | grep -q Foreground; then
-            echo "--background shows in the Dock"; grep -B3 -A12 "pid = $bg " "$RUNNER_TEMP/apps.txt"; cat "$RUNNER_TEMP/bg.txt"; failed=1
+          if grep -q "pid = $bg " "$RUNNER_TEMP/apps.txt"; then
+            echo "--background is registered as the app:"; grep -B3 -A12 "pid = $bg " "$RUNNER_TEMP/apps.txt"; failed=1
           else
-            echo "--background: not in the Dock"; grep -B3 -A12 "pid = $bg " "$RUNNER_TEMP/apps.txt" || echo "(not listed at all)"
+            echo "--background: not an app for macOS"
           fi
+          open dist/Dose.app; sleep 15
+          gui=$(pgrep -f 'dist/Dose.app/Contents/MacOS/Dose$' | wc -l | tr -d ' ')
+          echo "window processes while --background runs: $gui"
+          [ "$gui" = 1 ] || { echo "the app didn't open while --background was running"; failed=1; }
+          screencapture -x screenshots/mac-open-with-background.png || true
+          pkill -f 'dist/Dose.app/Contents/MacOS/Dose$' || true
+          kill $bg 2>/dev/null || true
+          echo "--- background log"; cat "$RUNNER_TEMP/bg.txt"
           exit $failed
 
       - name: Make the disk image

@@ -25,29 +25,14 @@ import uuid
 
 
 def mac_hide_from_dock():
-    """The background runs (sync, reminders) start the same app as the window. GTK makes
-    every one of them a Dock app, which never answers macOS (it has no window), so it
-    shows a second icon that looks frozen and comes back after Force Quit. This makes
-    the running process a background one again."""
-    if sys.platform != "darwin":
-        return
-    try:
-        import ctypes
-        objc = ctypes.cdll.LoadLibrary("/usr/lib/libobjc.A.dylib")
-        ctypes.cdll.LoadLibrary("/System/Library/Frameworks/AppKit.framework/AppKit")
-        objc.objc_getClass.restype = ctypes.c_void_p
-        objc.objc_getClass.argtypes = [ctypes.c_char_p]
-        objc.sel_registerName.restype = ctypes.c_void_p
-        objc.sel_registerName.argtypes = [ctypes.c_char_p]
-        send = ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p)(
-            ctypes.cast(objc.objc_msgSend, ctypes.c_void_p).value)
-        app = send(objc.objc_getClass(b"NSApplication"), objc.sel_registerName(b"sharedApplication"))
-        set_policy = ctypes.CFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_long)(
-            ctypes.cast(objc.objc_msgSend, ctypes.c_void_p).value)
-        set_policy(app, objc.sel_registerName(b"setActivationPolicy:"), 2)   # NSApplicationActivationPolicyProhibited
-    except Exception as e:
-        print("Couldn't hide from the Dock:", e, file=sys.stderr)
-
+    """On a Mac the background runs (sync, reminders) start the same app as the window. If
+    GTK opens its display there, macOS counts them as a running copy of the app: a second,
+    frozen Dock icon, or "the application is already open" when you open the real one.
+    They need no window, so GTK gets a display backend that doesn't exist and stays out of
+    macOS altogether (the variable is removed again once GTK has started)."""
+    if sys.platform == "darwin" and "GDK_BACKEND" not in os.environ:
+        os.environ["GDK_BACKEND"] = "none"
+        os.environ["_BACKGROUND_NO_DISPLAY"] = "1"
 
 def local_host_name():
     """This computer's name on the Wi-Fi, for name.local addresses. On a Mac it's the
@@ -65,7 +50,7 @@ def local_host_name():
 
 BACKGROUND_ARGS = ("--sync-server", "--remind", "--background")
 if any(a in sys.argv[1:] for a in BACKGROUND_ARGS):
-    mac_hide_from_dock()        # before GTK starts, so the icon doesn't even flash
+    mac_hide_from_dock()        # before GTK starts
 
 # a Mac draws GTK windows reliably only with the cairo renderer (the GL one can leave them black)
 if sys.platform == "darwin":
@@ -75,6 +60,8 @@ import gi
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk  # noqa: E402
+if os.environ.pop("_BACKGROUND_NO_DISPLAY", None):
+    os.environ.pop("GDK_BACKEND", None)     # not for anything this process starts
 
 VERSION = "1.3.1"
 APP_ID = "app.dose.Dose"
@@ -1513,7 +1500,6 @@ def main():
         print("Dose " + VERSION)
         return 0
     if "--background" in sys.argv:
-        mac_hide_from_dock()      # again: GTK may have made it a Dock app while starting
         run_background()
         return 0
     if "--resume-background" in sys.argv:     # run by the Windows installer after an update
